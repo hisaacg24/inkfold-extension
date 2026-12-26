@@ -15,10 +15,10 @@ Source extension repository for **[Inkfold](https://mnim.app/manga)** (`https://
 
 ### 1. Push to a GitHub Repository
 
-Create a GitHub repository (e.g., `YOUR_USER/inkfold-extension`) and push this repo's `main` branch:
+Create a GitHub repository (e.g., `hisaacg24/inkfold-extension`) and push this repo's `main` branch:
 
 ```bash
-git remote add origin https://github.com/YOUR_USER/inkfold-extension.git
+git remote add origin https://github.com/hisaacg24/inkfold-extension.git
 git push -u origin main
 ```
 
@@ -37,8 +37,8 @@ base64 -w0 signingkey.jks  # paste into SIGNING_KEY secret
 In **Tachimanga**:
 1. Go to **More → Extension Repositories → + → Add by URL**
 2. Paste your published `repo` branch URL:
-   - Preferred (v2 protobuf): `https://raw.githubusercontent.com/YOUR_USER/inkfold-extension/repo/index.pb`
-   - Legacy JSON fallback: `https://raw.githubusercontent.com/YOUR_USER/inkfold-extension/repo/index.min.json`
+   - Preferred (v2 protobuf): `https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/index.pb`
+   - Legacy JSON fallback: `https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/index.min.json`
 3. Install **Inkfold** from the Extensions tab.
 
 ### 3. Unlock 24-Hour Chapter Access
@@ -69,6 +69,6 @@ python3 scripts/publish-repo.py \
   --icon src/main/res/mipmap-xxxhdpi/ic_launcher.png \
   --info build/source-info.properties \
   --fingerprint "$FP" \
-  --base-url "https://raw.githubusercontent.com/YOUR_USER/inkfold-extension/repo" \
+  --base-url "https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo" \
   --out store
 ```
