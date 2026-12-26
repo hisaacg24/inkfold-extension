@@ -1,0 +1,9 @@
+{
+  "index_v2": "https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/index.pb",
+  "meta": {
+    "name": "Inkfold",
+    "shortName": "INK",
+    "website": "https://mnim.app/manga",
+    "signingKeyFingerprint": "69e5d4102b8dc14d4992afcf2e558b688abfbe4bc89149991295ab52a124912a"
+  }
+}

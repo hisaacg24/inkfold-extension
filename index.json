@@ -1,0 +1,34 @@
+{
+  "name": "Inkfold",
+  "badgeLabel": "INK",
+  "signingKey": "69e5d4102b8dc14d4992afcf2e558b688abfbe4bc89149991295ab52a124912a",
+  "contact": {
+    "website": "https://mnim.app/manga",
+    "discord": null
+  },
+  "extensionList": {
+    "extensions": [
+      {
+        "name": "Inkfold",
+        "packageName": "eu.kanade.tachiyomi.extension.all.inkfold",
+        "resources": {
+          "apkUrl": "https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/apk/tachiyomi-all.inkfold-v1.6.2.apk",
+          "iconUrl": "https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/icon/eu.kanade.tachiyomi.extension.all.inkfold.png",
+          "jarUrl": "https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/jar/tachiyomi-all.inkfold-v1.6.2.jar"
+        },
+        "extensionLib": "1.6",
+        "versionCode": "2",
+        "versionName": "1.6.2",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": "6240198877786736055",
+            "name": "Inkfold",
+            "language": "all",
+            "homeUrl": "https://mnim.app/manga"
+          }
+        ]
+      }
+    ]
+  }
+}
