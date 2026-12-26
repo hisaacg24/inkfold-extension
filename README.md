@@ -9,6 +9,7 @@ Source extension repository for **[Inkfold](https://mnim.app/manga)** (`https://
 - **Complete Search & Filters** — search by title, alternate/Japanese title, or exact `id:<bookId>`, plus Type (Manga/Manhwa/Manhua), Sort (Popular, Highest chapter, A–Z, Z–A), Status, Provider, Language, and multi-select Genres.
 - **Dual-Generation API Support** — built against `tachiyomix 1.6.0` with both modern suspend methods and legacy `HttpSource` methods, packaged as both a signed `.apk` and a direct JVM `.jar` for Tachimanga/Suwayomi.
 - **All Store Index Formats** — publishes `index.pb` (v2 gzipped protobuf), `index.json`, `index.min.json`, and `repo.json`.
+- **Automatic 24-Hour Pass Renewal** — when Inkfold's reader pass expires, the extension silently walks Inkfold's own pass flow (`state → post → visit → return`) using a saved `@Mnilax` post link, so there is no daily WebView unlock.
 - **Automatic MangaDex Fallback Images** — mirrors Inkfold's fallback image retry behavior when a primary image fails.
 
 ## How to Host & Add to Tachimanga
@@ -41,9 +42,13 @@ In **Tachimanga**:
    - Legacy JSON fallback: `https://raw.githubusercontent.com/hisaacg24/inkfold-extension/repo/index.min.json`
 3. Install **Inkfold** from the Extensions tab.
 
-### 3. Unlock 24-Hour Chapter Access
+### 3. Automatic 24-Hour Reader Pass
 
-Inkfold's catalog browsing and search are public, while reading chapters (`/manga/book/*` and `/manga/pages/*`) requires Inkfold's 24-hour browser pass:
+Inkfold's catalog browsing and search are public, while reading chapters (`/manga/book/*`, `/manga/pages/*`, `/manga/link/*`) requires Inkfold's 24-hour reader pass cookie.
+
+The extension renews that pass on its own: when a request returns `403 {"error":"locked"}`, it runs Inkfold's pass endpoints (`state → post → visit → wait → return`) with the `@Mnilax` post link saved in **Extensions → Inkfold → Settings → Auto-unlock @Mnilax post link** (pre-filled with a current Inkfold post, so it works out of the box). The resulting `__Host-inkfold` cookie is stored in the shared CookieJar and lasts 24 hours; after that the extension silently renews it again. No daily WebView visit is needed.
+
+If that post link ever stops working, paste any newer `https://x.com/Mnilax/status/...` post link into the setting, or use the manual fallback:
 
 1. Open **Inkfold** in Tachimanga and tap **Open in WebView** (opens `https://mnim.app/manga`).
 2. Complete Inkfold's unlock steps in WebView. Tachimanga automatically shares the resulting session cookie with the extension.
@@ -65,7 +70,7 @@ APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
 FP=$("$APKSIGNER" verify --print-certs build/outputs/apk/release/inkfold-extension-release.apk | sed -n 's/.*SHA-256 digest: //p' | head -1)
 python3 scripts/publish-repo.py \
   --apk build/outputs/apk/release/inkfold-extension-release.apk \
-  --jar build/outputs/jar/tachiyomi-all.inkfold-v1.6.1.jar \
+  --jar build/outputs/jar/tachiyomi-all.inkfold-v1.6.2.jar \
   --icon src/main/res/mipmap-xxxhdpi/ic_launcher.png \
   --info build/source-info.properties \
   --fingerprint "$FP" \

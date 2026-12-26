@@ -18,8 +18,10 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import okhttp3.CacheControl
 import okhttp3.Headers
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -27,6 +29,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.Collections
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Inkfold (`https://mnim.app/manga`) extension for Tachimanga, Mihon, Suwayomi, and Tachiyomi forks.
@@ -34,8 +37,10 @@ import java.util.Locale
  * Implements both the tachiyomix 1.6 suspend API and the legacy request/parse methods so it works
  * across modern and legacy hosts. The catalog (`/manga/catalog` + `/manga/library`) is streamed and
  * cached in memory for 30 minutes to keep heap usage low on iOS (Tachimanga). Chapter and page
- * endpoints require Inkfold's 24-hour browser unlock cookie, which the user completes legitimately
- * via the host app's built-in WebView (or by pasting their browser cookie in Extension Settings).
+ * endpoints require Inkfold's 24-hour pass cookie; when it is missing or expired the
+ * [autoUnlockInterceptor] walks Inkfold's own pass flow (`state` -> `post` -> `visit` -> `return`)
+ * using the @Mnilax post link configured once in Extension Settings, so the pass renews silently
+ * without opening the WebView every day. A manual cookie / WebView unlock still works as fallback.
  */
 class Inkfold : HttpSource(), ConfigurableSource {
 
@@ -61,7 +66,15 @@ class Inkfold : HttpSource(), ConfigurableSource {
     private val manualCookie: String
         get() = preferences.getString(PREF_COOKIE, "").orEmpty().trim()
 
+    private val unlockPostLink: String
+        get() = preferences.getString(PREF_UNLOCK_POST, DEFAULT_UNLOCK_POST).orEmpty().trim()
+
     private val noCache = CacheControl.Builder().noCache().noStore().build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    /** Serializes pass-flow renewal so concurrent 403s trigger only one `post -> visit -> return` run. */
+    private val passLock = Any()
 
     /** Bounded map from primary MangaDex page URL -> Inkfold fallback image URL. */
     private val imageFallbacks: MutableMap<String, String> = Collections.synchronizedMap(
@@ -73,6 +86,7 @@ class Inkfold : HttpSource(), ConfigurableSource {
     override val client: OkHttpClient = network.client.newBuilder()
         .addInterceptor(::applyManualCookie)
         .addInterceptor(::retryImageFallback)
+        .addInterceptor(::autoUnlockInterceptor)
         .build()
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
@@ -110,6 +124,120 @@ class Inkfold : HttpSource(), ConfigurableSource {
                 .build(),
         )
     }
+
+    // ---- Automatic 24-hour pass renewal --------------------------------------------------------------------
+
+    /**
+     * When a locked Inkfold endpoint (`/manga/book`, `/manga/pages`, `/manga/link`) returns
+     * `403 {"error":"locked"}` because the 24-hour pass cookie is missing or expired, renew the pass
+     * through Inkfold's own pass endpoints and replay the request once.
+     */
+    private fun autoUnlockInterceptor(chain: Interceptor.Chain): Response {
+        val req = chain.request()
+        val response = chain.proceed(req)
+        if (!shouldAutoUnlock(req, response)) return response
+        response.close()
+        ensurePassSync()
+        return chain.proceed(req)
+    }
+
+    private fun shouldAutoUnlock(req: Request, response: Response): Boolean {
+        if (response.code != 403) return false
+        if (!req.url.host.equals("mnim.app", ignoreCase = true)) return false
+        val path = req.url.encodedPath
+        if (!path.startsWith("/manga/") || path.startsWith("/manga/pass/")) return false
+        val body = runCatching { response.peekBody(512).string() }.getOrNull() ?: return false
+        val error = runCatching { Mapping.json.decodeFromString<ErrorDto>(body).error }.getOrNull()
+        return error.equals("locked", ignoreCase = true)
+    }
+
+    private fun ensurePassSync() {
+        synchronized(passLock) {
+            if (currentPassStep() == 3) return
+            val postUrl = unlockPostLink
+            if (postUrl.isBlank()) {
+                throw Exception(
+                    "Inkfold auto-unlock needs a one-time @Mnilax post link. " +
+                        "Open Settings → Inkfold → Auto-unlock post link and paste a post URL " +
+                        "(https://x.com/Mnilax/status/...), then refresh.",
+                )
+            }
+
+            val posted = callPass("post", Mapping.buildPassPostBody(postUrl), emptyMap())
+            if (posted.step == 3) return
+            val key = posted.key?.takeIf { it.isNotBlank() }
+                ?: throw Exception(
+                    "Inkfold unlock did not return a session key. Paste a fresh @Mnilax post link in Settings → Inkfold.",
+                )
+
+            val trip = UUID.randomUUID().toString().replace("-", "").take(24)
+            val visited = callPass("visit", "{}", mapOf("X-Visit" to key, "X-Trip" to trip))
+            if (visited.step == 3) return
+            val attempt = visited.attempt?.takeIf { it.isNotBlank() } ?: trip
+
+            val waitMs = (visited.waitMs ?: DEFAULT_PASS_WAIT_MS).coerceIn(0L, MAX_PASS_WAIT_MS)
+            Thread.sleep(waitMs + 400L)
+
+            val done = callPass(
+                "return",
+                "{}",
+                mapOf("X-Visit" to key, "X-Trip" to attempt, "X-Return" to "auto"),
+            )
+            if (done.step != 3) {
+                throw Exception(
+                    "Inkfold unlock did not complete (step ${done.step}). Paste a fresh @Mnilax post link in Settings → Inkfold.",
+                )
+            }
+        }
+    }
+
+    private fun currentPassStep(): Int {
+        val req = passRequestBuilder("/manga/pass/state").get().build()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return 0
+                runCatching { Mapping.json.decodeFromString<PassStateDto>(resp.body.string()).step }.getOrDefault(0)
+            }
+        } catch (e: IOException) {
+            0
+        }
+    }
+
+    private fun callPass(action: String, jsonBody: String, extraHeaders: Map<String, String>): PassStateDto {
+        val builder = passRequestBuilder("/manga/pass/$action")
+        for ((name, value) in extraHeaders) builder.header(name, value)
+        builder.post(jsonBody.toRequestBody(jsonMediaType))
+        client.newCall(builder.build()).execute().use { resp ->
+            val text = resp.body.string()
+            if (!resp.isSuccessful) {
+                val error = runCatching { Mapping.json.decodeFromString<ErrorDto>(text).error }.getOrNull()
+                when (error) {
+                    "bad", "badId" -> throw Exception(
+                        "Inkfold could not verify the unlock post. Paste a recent @Mnilax post link in " +
+                            "Settings → Inkfold → Auto-unlock post link.",
+                    )
+                    "origin", "cookies" -> throw Exception(
+                        "Inkfold auto-unlock was rejected ($error). Paste a fresh @Mnilax post link in Settings → Inkfold.",
+                    )
+                    else -> throw Exception(
+                        "Inkfold auto-unlock failed (HTTP ${resp.code}${error?.let { ": $it" } ?: ""}).",
+                    )
+                }
+            }
+            return runCatching { Mapping.json.decodeFromString<PassStateDto>(text) }.getOrNull()
+                ?: throw Exception("Inkfold auto-unlock returned an unexpected response.")
+        }
+    }
+
+    private fun passRequestBuilder(path: String): Request.Builder = Request.Builder()
+        .url("$baseUrl$path")
+        .headers(
+            headers.newBuilder()
+                .set("Origin", baseUrl)
+                .set("X-Doom", "1")
+                .set("Accept", "application/json, text/plain, */*")
+                .build(),
+        )
 
     // ---- Catalog cache -------------------------------------------------------------------------------------
 
@@ -594,9 +722,17 @@ class Inkfold : HttpSource(), ConfigurableSource {
         }.also(screen::addPreference)
 
         EditTextPreference(ctx).apply {
+            key = PREF_UNLOCK_POST
+            title = "Auto-unlock @Mnilax post link"
+            summary = "Paste any @Mnilax post link once (https://x.com/Mnilax/status/...). Inkfold renews the 24-hour reader pass automatically, with no WebView unlock needed. Clear this field to disable auto-unlock."
+            dialogTitle = "@Mnilax post link"
+            setDefaultValue(DEFAULT_UNLOCK_POST)
+        }.also(screen::addPreference)
+
+        EditTextPreference(ctx).apply {
             key = PREF_COOKIE
             title = "Session Cookie (optional)"
-            summary = "Leave blank to use WebView cookies automatically. If you unlocked mnim.app/manga in an external browser, you may paste your Cookie header here."
+            summary = "Leave blank for automatic pass renewal (and WebView cookies). If auto-unlock is disabled, unlock mnim.app/manga in WebView or paste your Cookie header here."
             dialogTitle = "Session Cookie for mnim.app"
             setDefaultValue("")
         }.also(screen::addPreference)
@@ -606,8 +742,14 @@ class Inkfold : HttpSource(), ConfigurableSource {
         const val PREF_DEFAULT_LANG = "default_lang"
         const val PREF_DEFAULT_PROVIDER = "default_provider"
         const val PREF_CHAPTER_SOURCE = "chapter_source"
+        const val PREF_UNLOCK_POST = "unlock_post"
         const val PREF_COOKIE = "session_cookie"
 
+        /** Default @Mnilax post link used once to bootstrap silent 24-hour pass renewal. */
+        const val DEFAULT_UNLOCK_POST = "https://x.com/Mnilax/status/2136880714830246237"
+
         private const val CATALOG_TTL_MS = 30L * 60L * 1000L
+        private const val DEFAULT_PASS_WAIT_MS = 5_000L
+        private const val MAX_PASS_WAIT_MS = 20_000L
     }
 }

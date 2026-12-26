@@ -195,6 +195,34 @@ class MappingTest {
     }
 
     @Test
+    fun parsesPassFlowPayloadsAndBuildsPostBody() {
+        // Responses captured from Inkfold's /manga/pass/{post,visit,return} endpoints
+        val posted = Mapping.json.decodeFromString<PassStateDto>(
+            """{"step":2,"expires":1798408928,"key":"d03d8222-84dc-45b7-95e2-177d38f938b2","visited":false}""",
+        )
+        assertEquals(2, posted.step)
+        assertEquals("d03d8222-84dc-45b7-95e2-177d38f938b2", posted.key)
+        assertFalse(posted.visited)
+
+        val visited = Mapping.json.decodeFromString<PassStateDto>(
+            """{"step":2,"expires":1798408928,"key":"d03d8222-84dc-45b7-95e2-177d38f938b2","visited":true,"attempt":"f70c1991670c684430d75f72","early":false,"fast":0,"waitMs":5000,"fallbackMs":12000}""",
+        )
+        assertEquals("f70c1991670c684430d75f72", visited.attempt)
+        assertEquals(5000L, visited.waitMs)
+
+        val done = Mapping.json.decodeFromString<PassStateDto>(
+            """{"step":3,"expires":1798408928,"key":null,"visited":false}""",
+        )
+        assertEquals(3, done.step)
+
+        assertEquals(
+            """{"post":"https://x.com/Mnilax/status/2136880714830246237"}""",
+            Mapping.buildPassPostBody("https://x.com/Mnilax/status/2136880714830246237"),
+        )
+        assertEquals("""{"post":"a\"b"}""", Mapping.buildPassPostBody("a\"b"))
+    }
+
+    @Test
     fun describesLockedErrorClearlyAndHandlesExtraCatalogColumns() {
         val msg = Mapping.describeHttpError(403, """{"error":"locked"}""")
         assertTrue(msg.contains("WebView"))

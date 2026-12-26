@@ -43,3 +43,19 @@ data class ErrorDto(
     val error: String? = null,
     val message: String? = null,
 )
+
+/**
+ * Responses from Inkfold's 24-hour pass endpoints (`/manga/pass/{state,post,visit,return}`).
+ * The client walks the same steps as Inkfold's web frontend: `post` (step 1 -> 2), `visit`,
+ * wait `waitMs`, then `return` (step 2 -> 3, which sets the `__Host-inkfold` cookie).
+ */
+@Serializable
+data class PassStateDto(
+    val step: Int = 0,
+    val expires: Long? = null,
+    val key: String? = null,
+    val visited: Boolean = false,
+    val attempt: String? = null,
+    val waitMs: Long? = null,
+    val fallbackMs: Long? = null,
+)

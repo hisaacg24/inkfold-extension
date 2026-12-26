@@ -13,7 +13,7 @@ Outputs every store format supported across the Tachiyomi/Mihon/Tachimanga ecosy
 Usage:
   python3 scripts/publish-repo.py \\
     --apk build/outputs/apk/release/inkfold-extension-release.apk \\
-    --jar build/outputs/jar/tachiyomi-all.inkfold-v1.6.1.jar \\
+    --jar build/outputs/jar/tachiyomi-all.inkfold-v1.6.2.jar \\
     --icon src/main/res/mipmap-xxxhdpi/ic_launcher.png \\
     --info build/source-info.properties \\
     --fingerprint <64-char sha256 hex> \\

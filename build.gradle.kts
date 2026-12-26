@@ -27,7 +27,7 @@ plugins {
  * `versionName` MUST remain `"$extLib.$extVersionCode"`.
  */
 val extLib = "1.6"
-val extVersionCode = 1
+val extVersionCode = 2
 val extVersionName = "$extLib.$extVersionCode"
 
 /** Pinned source ID: md5("inkfold/all/1") masked to 63 bits (matches HttpSource.generateId). */

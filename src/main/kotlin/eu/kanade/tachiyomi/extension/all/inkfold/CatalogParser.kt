@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.extension.all.inkfold
 
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.Jsoup
 import java.io.BufferedReader
 import java.io.InputStream
@@ -544,11 +546,15 @@ object Mapping {
         }
     }
 
+    /** Builds the JSON body for `POST /manga/pass/post` (`{"post":"<url>"}`). */
+    fun buildPassPostBody(postUrl: String): String =
+        "{\"post\":${json.encodeToString(JsonPrimitive(postUrl))}}"
+
     fun describeHttpError(code: Int, body: String): String {
         val parsed = runCatching { json.decodeFromString<ErrorDto>(body) }.getOrNull()
         val detail = parsed?.message ?: parsed?.error
         if (code == 403 && detail.equals("locked", ignoreCase = true)) {
-            return "Inkfold access is locked (403). Open Inkfold in WebView (mnim.app/manga) to unlock 24-hour access, then refresh."
+            return "Inkfold access is locked (403). Check the @Mnilax post link in Settings → Inkfold, or open Inkfold in WebView (mnim.app/manga) to unlock 24-hour access, then refresh."
         }
         return when (code) {
             403 -> "Inkfold denied access (403${detail?.let { ": $it" } ?: ""}). Open in WebView (mnim.app/manga) to unlock."
